@@ -86,10 +86,14 @@ func (p Proxies) apply(hr *http.Request) (ip string, secure bool) {
 		if scheme := firstForwarded(hr.Header, "X-Forwarded-Proto"); strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https") {
 			secure = strings.EqualFold(scheme, "https")
 		}
-		if host := firstForwarded(hr.Header, "X-Forwarded-Host"); isValidHost(host) {
+		if host := withoutTrailingDot(firstForwarded(hr.Header, "X-Forwarded-Host")); isValidHost(host) {
 			hr.Host = host
 		}
 	}
+
+	// example.com. is the fully qualified spelling of example.com, so the
+	// dot is dropped for routing, URLs, and host checks to see one name.
+	hr.Host = withoutTrailingDot(hr.Host)
 
 	// A host such as example.com:@evil.com would pass for example.com in a
 	// host check while every URL built from it pointed at evil.com.
@@ -148,6 +152,17 @@ func firstForwarded(header http.Header, name string) string {
 	return strings.TrimSpace(first)
 }
 
+// withoutTrailingDot returns host, with its port if it has one, without the
+// dot that ends a fully qualified name.
+func withoutTrailingDot(host string) string {
+	name, port := host, ""
+	if colon := strings.LastIndexByte(host, ':'); colon >= 0 && !strings.HasSuffix(host, "]") {
+		name, port = host[:colon], host[colon:]
+	}
+
+	return strings.TrimSuffix(name, ".") + port
+}
+
 func isValidHost(value string) bool {
 	if value == "" {
 		return false
@@ -167,6 +182,9 @@ func isValidHost(value string) bool {
 		}
 	}
 
+	if strings.HasSuffix(host, ".") {
+		return false
+	}
 	for _, char := range []byte(host) {
 		if !isAlphanumeric(char) && !strings.ContainsRune("-._", rune(char)) {
 			return false

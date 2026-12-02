@@ -279,6 +279,24 @@ func TestDomainsRouteByHost(t *testing.T) {
 	on("a.b.example.com", "/users/7").AssertNotFound()
 }
 
+func TestDomainsRouteAHostWithATrailingDotAsTheHostWithoutIt(t *testing.T) {
+	client := serve(t, func(route *routing.Router) {
+		route.Domain("{account}.example.com").Get("/where", say("account", "account"))
+		route.Get("/where", say("home"))
+	})
+
+	on := func(host string) *webtest.Response {
+		request, _ := http.NewRequest(http.MethodGet, "http://"+host+"/where", nil)
+
+		return client.Do(request)
+	}
+
+	on("acme.example.com").AssertSee("account account=acme")
+	on("acme.example.com.").AssertSee("account account=acme")
+	on("acme.example.com.:8080").AssertSee("account account=acme")
+	on("example.com.").AssertSee("home")
+}
+
 func TestRedirectsReuseTheRoutesParameters(t *testing.T) {
 	client := serve(t, func(route *routing.Router) {
 		route.Redirect("/here", "/there")

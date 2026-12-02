@@ -898,6 +898,40 @@ func TestAHostThatCouldMisleadURLGenerationIsReplaced(t *testing.T) {
 	}
 }
 
+func TestAHostsTrailingDotIsDropped(t *testing.T) {
+	c := client(t, func(r *web.Request) *web.Response { return web.Text(r.Hostname() + " " + r.Root()) })
+
+	for host, want := range map[string]string{
+		"example.com.":      "example.com http://example.com",
+		"example.com.:8080": "example.com http://example.com:8080",
+		"example.com..":     "localhost http://localhost",
+		".":                 "localhost http://localhost",
+		"..":                "localhost http://localhost",
+		".:8080":            "localhost http://localhost",
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.Host = host
+		if got := c.Do(request).Body; got != want {
+			t.Errorf("host %q gives the hostname and root %s, want %s", host, got, want)
+		}
+	}
+
+	trusting, _ := kernel(func(r *web.Request) *web.Response { return web.Text(r.Hostname()) })
+	proxies, err := web.ParseProxies("10.0.0.0/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusting.Proxies = proxies
+	for forwarded, want := range map[string]string{"shop.example.com.": "shop.example.com", "shop.example.com..": "internal.test"} {
+		request := httptest.NewRequest(http.MethodGet, "http://internal.test/", nil)
+		request.RemoteAddr = "10.0.0.5:4000"
+		request.Header.Set("X-Forwarded-Host", forwarded)
+		if got := webtest.New(t, trusting).Do(request).Body; got != want {
+			t.Errorf("the forwarded host %q gives the hostname %s, want %s", forwarded, got, want)
+		}
+	}
+}
+
 func TestBindReadsOnlyTheBodyAndNestsFormFields(t *testing.T) {
 	type payload struct {
 		Page int    `json:"page"`
